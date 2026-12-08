@@ -1,0 +1,44 @@
+const $=id=>document.getElementById(id), c=$('canvas'), ctx=c.getContext('2d');
+let img=null, objects=[], selected=-1, tool='select', color='#ff4040', stroke=4, stream=null, undo=[], redo=[], pointers=new Map(), drag=null, gesture=null;
+const clone=x=>JSON.parse(JSON.stringify(x));
+function checkpoint(){undo.push(clone(objects));if(undo.length>60)undo.shift();redo=[]}
+function select(i){selected=i;let o=objects[i];if(o){color=o.color; $('size').value=o.scale;$('angle').value=o.angle*180/Math.PI;$('width').value=o.stroke;} sync();draw()}
+function sync(){document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===tool));document.querySelectorAll('[data-color]').forEach(b=>b.classList.toggle('active',b.dataset.color===color))}
+function setTool(t){tool=t;sync()}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('snap').hidden=true}
+async function start(){stop();try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:3072}},audio:false});$('video').srcObject=stream;await $('video').play();$('snap').hidden=false;$('status').textContent='Kameran är redo.'}catch(e){$('status').textContent='Kameran kunde inte startas. Använd Ta foto eller Bildbibliotek.'}}
+function load(source){let im=new Image();im.onload=()=>{stop();img=im;c.width=im.naturalWidth;c.height=im.naturalHeight;objects=[];undo=[];redo=[];selected=-1;setTool('select');$('camera').hidden=true;$('editor').hidden=false;draw();if(source.startsWith('blob:'))URL.revokeObjectURL(source)};im.onerror=()=>{alert('Bilden kunde inte öppnas. Prova JPEG eller PNG.');if(source.startsWith('blob:'))URL.revokeObjectURL(source)};im.src=source}
+$('start').onclick=start;$('native').onclick=()=>$('capture').click();$('import').onclick=()=>$('file').click();for(let id of ['file','capture'])$(id).onchange=e=>{let f=e.target.files[0];if(f)load(URL.createObjectURL(f));e.target.value=''};
+$('snap').onclick=()=>{let v=$('video');if(!v.videoWidth)return;let a=document.createElement('canvas');a.width=v.videoWidth;a.height=v.videoHeight;a.getContext('2d').drawImage(v,0,0);load(a.toDataURL('image/jpeg',.98))};
+$('new').onclick=()=>{if(objects.length&&!confirm('Lämna bilden? Osparade ändringar försvinner.'))return;objects=[];img=null;$('editor').hidden=true;$('camera').hidden=false;start()};
+const unit=()=>Math.max(c.width,c.height)/1000;
+function bounds(o){let u=unit();if(o.type==='text'){ctx.font=`bold ${32*u}px system-ui`;return [Math.max(...o.text.split('\n').map(s=>ctx.measureText(s).width),20*u)/2+8*u,o.text.split('\n').length*20*u+5*u]}if(o.type==='number')return [22*u,22*u];if(o.type==='pen')return [Math.max(...o.points.map(p=>Math.abs(p.x)),10*u),Math.max(...o.points.map(p=>Math.abs(p.y)),10*u)];return [Math.abs(o.w)/2+8*u,Math.abs(o.h)/2+8*u]}
+function draw(mark=true){if(!img)return;ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(img,0,0);let u=unit();objects.forEach((o,i)=>{ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.angle);ctx.scale(o.scale,o.scale);ctx.strokeStyle=ctx.fillStyle=o.color;ctx.lineWidth=o.stroke*u;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();let w=o.w||0,h=o.h||0;
+if(o.type==='rect')ctx.strokeRect(-w/2,-h/2,w,h);
+if(o.type==='ellipse'){ctx.ellipse(0,0,Math.max(1,Math.abs(w/2)),Math.max(1,Math.abs(h/2)),0,0,Math.PI*2);ctx.stroke()}
+if(o.type==='arrow'){let a=Math.atan2(h,w),l=Math.min(25*u,Math.hypot(w,h)/2);ctx.moveTo(-w/2,-h/2);ctx.lineTo(w/2,h/2);ctx.moveTo(w/2-l*Math.cos(a-.5),h/2-l*Math.sin(a-.5));ctx.lineTo(w/2,h/2);ctx.lineTo(w/2-l*Math.cos(a+.5),h/2-l*Math.sin(a+.5));ctx.stroke()}
+if(o.type==='pen'){o.points.forEach((p,j)=>j?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()}
+if(o.type==='text'){ctx.font=`bold ${32*u}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';let lines=o.text.split('\n');lines.forEach((s,j)=>{let y=(j-(lines.length-1)/2)*40*u;ctx.lineWidth=2*u;ctx.strokeStyle='#0009';ctx.strokeText(s,0,y);ctx.fillText(s,0,y)})}
+if(o.type==='number'){ctx.arc(0,0,19*u,0,Math.PI*2);ctx.fill();ctx.fillStyle='#111';ctx.font=`bold ${25*u}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(o.text,0,0)}
+if(mark&&i===selected){let [a,b]=bounds(o);ctx.strokeStyle='#fff';ctx.lineWidth=1.5*u/o.scale;ctx.setLineDash([6*u,4*u]);ctx.strokeRect(-a,-b,a*2,b*2)}ctx.restore()})}
+function point(e){let r=c.getBoundingClientRect();return {x:(e.clientX-r.left)*c.width/r.width,y:(e.clientY-r.top)*c.height/r.height}}
+function hit(p){for(let i=objects.length-1;i>=0;i--){let o=objects[i],dx=p.x-o.x,dy=p.y-o.y,co=Math.cos(o.angle),si=Math.sin(o.angle),[a,b]=bounds(o);if(Math.abs((dx*co+dy*si)/o.scale)<=a+12*unit()&&Math.abs((-dx*si+dy*co)/o.scale)<=b+12*unit())return i}return -1}
+function pair(){let [a,b]=[...pointers.values()];return {d:Math.hypot(b.x-a.x,b.y-a.y),a:Math.atan2(b.y-a.y,b.x-a.x),x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+c.onpointerdown=e=>{e.preventDefault();c.setPointerCapture(e.pointerId);let p=point(e);pointers.set(e.pointerId,p);if(pointers.size===2&&objects[selected]){gesture={...pair(),o:clone(objects[selected])};drag=null;return}if(pointers.size>1)return;
+if(tool==='select'){let i=hit(p);select(i);if(i>=0){checkpoint();drag={p,o:clone(objects[i]),mode:'move'}}return}
+let o={type:tool,x:p.x,y:p.y,w:0,h:0,scale:1,angle:0,color,stroke:Number($('width').value)};
+if(tool==='text'){let s=prompt('Skriv kommentar:');if(!s){pointers.clear();return}o.text=s}
+if(tool==='number')o.text=String(Math.max(0,...objects.filter(o=>o.type==='number').map(o=>Number(o.text)))+1);
+if(tool==='pen')o.points=[{x:0,y:0}];checkpoint();objects.push(o);select(objects.length-1);if(['text','number'].includes(tool)){setTool('select');return}drag={p,mode:tool};};
+c.onpointermove=e=>{if(!pointers.has(e.pointerId))return;let p=point(e);pointers.set(e.pointerId,p);let o=objects[selected];if(!o)return;if(gesture&&pointers.size===2){let q=pair(),g=gesture;o.scale=Math.max(.15,Math.min(10,g.o.scale*q.d/Math.max(1,g.d)));o.angle=g.o.angle+q.a-g.a;o.x=g.o.x+q.x-g.x;o.y=g.o.y+q.y-g.y;draw();return}if(!drag)return;let dx=p.x-drag.p.x,dy=p.y-drag.p.y;if(drag.mode==='move'){o.x=drag.o.x+dx;o.y=drag.o.y+dy}else if(drag.mode==='pen'){o.points.push({x:dx,y:dy})}else{o.w=dx;o.h=dy;o.x=drag.p.x+dx/2;o.y=drag.p.y+dy/2}draw()};
+function end(e){pointers.delete(e.pointerId);if(pointers.size<2)gesture=null;if(!pointers.size){if(drag&&drag.mode!=='move')setTool('select');drag=null;draw()}}c.onpointerup=end;c.onpointercancel=end;
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+for(let col of ['#ff4040','#ffdc36','#37d67a','#38aaff','#ffffff','#111111','#ff8a24','#df72ff']){let b=document.createElement('button');b.dataset.color=col;b.style.background=col;b.setAttribute('aria-label',col);b.onclick=()=>{color=col;if(objects[selected]){checkpoint();objects[selected].color=col;draw()}sync()};$('colors').append(b)}
+for(let [id,key,convert] of [['size','scale',Number],['angle','angle',v=>Number(v)*Math.PI/180],['width','stroke',Number]]){let active=false;$(id).oninput=()=>{if(!objects[selected])return;if(!active){checkpoint();active=true}objects[selected][key]=convert($(id).value);draw()};$(id).onchange=()=>active=false}
+$('del').onclick=()=>{if(selected<0)return;checkpoint();objects.splice(selected,1);select(-1)};
+$('editText').onclick=()=>{let o=objects[selected];if(!o||!['text','number'].includes(o.type))return;let s=prompt('Ändra text:',o.text);if(s!==null&&s!==''){checkpoint();o.text=s;draw()}};
+$('undo').onclick=()=>{if(!undo.length)return;redo.push(clone(objects));objects=undo.pop();select(-1)};$('redo').onclick=()=>{if(!redo.length)return;undo.push(clone(objects));objects=redo.pop();select(-1)};
+function exportFile(){draw(false);let url=c.toDataURL('image/jpeg',.96);draw();let raw=atob(url.split(',')[1]),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0));return new File([bytes],`BroCam-${new Date().toISOString().replace(/[:.]/g,'-')}.jpg`,{type:'image/jpeg'})}
+function download(f){let url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);$('notice').textContent='Bilden exporterades. På iPhone kan du behöva spara den från Filer.'}
+async function share(save){try{let f=exportFile();if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});$('notice').textContent=save?'Välj Spara bild i delningsmenyn för kamerarullen.':'Delningsmenyn öppnades.'}else download(f)}catch(e){if(e.name!=='AbortError')alert('Exporten misslyckades: '+e.message)}}
+$('save').onclick=()=>share(true);$('share').onclick=()=>share(false);sync();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});start();
