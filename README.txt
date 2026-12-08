@@ -1,1 +1,1 @@
-BroCam 1.1. Ersätt index.html, style.css, app.js, sw.js i befintligt GitHub-repo. Kameran fyller vyn, export behåller hela bilden. Dra ut former, tryck för att välja, dra i handtag eller använd två fingrar. Spara via iOS delningsmeny. Testa på fysisk iPhone.
+BroCam 1.2 – ersätt dessa fem filer i GitHub. Behåll icon.png och manifest.json. Nytt: plus/minus, text direkt på bilden, tätare frihandsram. Testa på iPhone.
