@@ -1,1 +1,3 @@
-BroCam 1.2 – ersätt dessa fem filer i GitHub. Behåll icon.png och manifest.json. Nytt: plus/minus, text direkt på bilden, tätare frihandsram. Testa på iPhone.
+BroCam 1.3
+Replace index.html, style.css, app.js, sw.js and README.txt. Keep manifest.json and icon.png.
+Vertical stroke slider, tap-to-place text, text/arrow handles, network-first updates.
